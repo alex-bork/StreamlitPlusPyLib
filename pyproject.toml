@@ -1,0 +1,19 @@
+[project]
+name = "streamlit_plus"
+version = "0.1.0"
+description = "Additional components for Streamlit"
+readme = "README.md"
+authors = [
+    { name = "Alex Bork", email = "alex.bork@outlook.com" }
+]
+requires-python = ">=3.14"
+dependencies = [
+    "streamlit>=1.68.0",
+]
+
+[project.scripts]
+streamlit-plus = "streamlit_plus:main"
+
+[build-system]
+requires = ["uv_build>=0.12.2,<0.13.0"]
+build-backend = "uv_build"
