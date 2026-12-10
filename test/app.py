@@ -61,7 +61,7 @@ if type == "Custom components":
         ],
         size="medium",
         all_links_disabled=False,
-        # bg_color=None,
+        bg_color="primary",
     )
 
     st.container(height=SPACE_HEIGHT, border=False)
