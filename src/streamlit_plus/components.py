@@ -2799,21 +2799,18 @@ export default function(component) {
     const shape = model.imageShape || "circle";
     const actionable = model.actionable === true;
 
-    const avatarSize =
-        size === "small" ? "3rem" : size === "medium" ? "6rem" : "9rem";
+    const customSize = typeof size === "number";
+    const avatarSizePx = customSize
+        ? size
+        : size === "small" ? 48 : size === "medium" ? 96 : 144;
+    const avatarSize = customSize
+        ? size + "px"
+        : size === "small" ? "3rem" : size === "medium" ? "6rem" : "9rem";
     const radius = shape === "circle"
         ? "50%"
         : "var(--st-base-radius, 0.5rem)";
-    // ``medium`` inherits Streamlit's base font size (name a touch larger,
-    // role/status at the base size). ``small`` and ``large`` keep their own
-    // fixed sizing so they stay visually distinct from the app font.
-    const sizes = {
-        small: ["0.8125rem", "0.75rem"],
-        medium: ["1.15em", "1em"],
-        large: ["1.5rem", "1rem"],
-    }[size];
-    const nameSize = sizes[0];
-    const roleSize = sizes[1];
+    const nameSize = Math.max(10, Math.round(avatarSizePx * 13 / 48)) + "px";
+    const roleSize = Math.max(9, Math.round(avatarSizePx * 12 / 48)) + "px";
 
     function initials(n) {
         if (!n) return "?";
@@ -2899,7 +2896,7 @@ def persona(
     *,
     text_align: Literal["left", "right", "bottom"] = "right",
     status_color: Literal["active", "inactive"] = "inactive",
-    size: Literal["small", "medium", "large"] = "small",
+    size: Union[int, Literal["small", "medium", "large"]] = "small",
     image_shape: Literal["circle", "none"] = "circle",
     popover: Optional[Callable[[], None]] = None,
     popover_width: Optional[Width] = None,
@@ -2918,9 +2915,9 @@ def persona(
         status: Short status text.
         text_align: ``"right"`` (default), ``"left"`` or ``"bottom"``.
         status_color: ``"active"`` (primary) or ``"inactive"`` (default).
-        size: ``"small"`` (default), ``"medium"`` or ``"large"``. The
-            ``"medium"`` text sizes follow Streamlit's base font size, while
-            ``"small"`` and ``"large"`` use their own fixed text sizes.
+        size: ``"small"`` (default), ``"medium"``, ``"large"``, or a positive
+            integer pixel size for the avatar. Name, role and status text scale
+            proportionally to the avatar size.
         image_shape: ``"circle"`` (default) or ``"none"``.
         popover: Optional function rendered inside a popover when the
             avatar is clicked.
@@ -2946,9 +2943,13 @@ def persona(
             f"Invalid status_color {status_color!r}. Expected 'active' or "
             "'inactive'."
         )
-    if size not in ("small", "medium", "large"):
+    if isinstance(size, int) and not isinstance(size, bool):
+        if size <= 0:
+            raise ValueError("'size' must be a positive pixel integer.")
+    elif size not in ("small", "medium", "large"):
         raise ValueError(
-            f"Invalid size {size!r}. Expected 'small', 'medium' or 'large'."
+            f"Invalid size {size!r}. Expected 'small', 'medium', 'large' or "
+            "a positive integer."
         )
     if image_shape not in ("circle", "none"):
         raise ValueError(
@@ -3029,6 +3030,7 @@ _ICON_CSS = """
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    --stplus-icon-box-size: 2.5rem;
     width: 2.5rem;
     height: 2.5rem;
     color: var(--st-text-color);
@@ -3052,27 +3054,37 @@ _ICON_CSS = """
 .stplus-icon-label.collapsed { display: none; }
 .stplus-icon.clickable { cursor: pointer; }
 .stplus-icon.clickable:hover { color: var(--st-primary-color); }
-.stplus-icon.small { width: 2rem; height: 2rem; font-size: 1.4rem; }
+.stplus-icon.small {
+    --stplus-icon-box-size: 2rem;
+    width: 2rem;
+    height: 2rem;
+    font-size: 1.4rem;
+}
 .stplus-icon.medium { font-size: 1.75rem; }
-.stplus-icon.large { width: 3rem; height: 3rem; font-size: 2.1rem; }
+.stplus-icon.large {
+    --stplus-icon-box-size: 3rem;
+    width: 3rem;
+    height: 3rem;
+    font-size: 2.1rem;
+}
 .stplus-icon-status {
     position: absolute;
-    top: -0.1rem;
-    right: -0.1rem;
+    top: -2px;
+    right: -2px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: 1.1rem;
-    height: 1.1rem;
-    padding: 0 0.2rem;
+    box-sizing: border-box;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 3px;
     border-radius: 999px;
     background: var(--st-primary-color);
     color: var(--st-primary-text-color, white);
-    font-size: 0.7rem;
+    font-size: 10px;
+    line-height: 1;
     font-weight: 600;
 }
-.stplus-icon.small .stplus-icon-status { min-width: 0.95rem; height: 0.95rem; font-size: 0.625rem; }
-.stplus-icon.large .stplus-icon-status { min-width: 1.25rem; height: 1.25rem; font-size: 0.75rem; }
 .stplus-icon .material-symbols-rounded {
     font-family: 'Material Symbols Rounded';
     font-size: inherit;
@@ -3102,8 +3114,16 @@ export default function(component) {
         label.textContent = model.label;
     }
     const root = document.createElement("span");
-    root.className = "stplus-icon " + (model.size || "medium") +
+    const presetSize = typeof model.size === "string" ? model.size : null;
+    root.className = "stplus-icon " +
+        (presetSize || "custom") +
         (model.clickable ? " clickable" : "");
+    if (typeof model.size === "number") {
+        root.style.setProperty("--stplus-icon-box-size", model.size + "px");
+        root.style.width = model.size + "px";
+        root.style.height = model.size + "px";
+        root.style.fontSize = model.size + "px";
+    }
     if (model.color) root.style.color = model.color;
     root.title = model.label || model.materialName || "";
 
@@ -3124,6 +3144,21 @@ export default function(component) {
         const status = document.createElement("span");
         status.className = "stplus-icon-status";
         status.textContent = String(model.status);
+        const iconBoxSize = typeof model.size === "number"
+            ? model.size
+            : model.size === "small" ? 32
+            : model.size === "large" ? 48
+            : 40;
+        const statusSize = Math.max(16, Math.round(iconBoxSize * 0.4));
+        status.style.minWidth = statusSize + "px";
+        status.style.height = statusSize + "px";
+        status.style.padding =
+            "0 " + Math.max(3, Math.round(statusSize * 0.16)) + "px";
+        status.style.fontSize =
+            Math.max(10, Math.round(statusSize * 0.625)) + "px";
+        const statusOffset = Math.max(2, Math.round(iconBoxSize * 0.04));
+        status.style.top = "-" + statusOffset + "px";
+        status.style.right = "-" + statusOffset + "px";
         root.appendChild(status);
     }
 
@@ -3147,7 +3182,7 @@ _icon_component = _components_v2.component(
 
 def icon(
     material_name: str,
-    size: Literal["small", "medium", "large"] = "medium",
+    size: Union[int, Literal["small", "medium", "large"]] = "medium",
     *,
     status: Union[int, str] = 0,
     on_click: Optional[Callable[[], None]] = None,
@@ -3157,7 +3192,13 @@ def icon(
     key: Optional[str] = None,
     width: Width = "content",
 ) -> None:
-    """Render a Material Symbols Rounded icon with an optional click callback."""
+    """Render a Material Symbols Rounded icon with an optional click callback.
+
+    Args:
+        material_name: Material Symbols name or ``":material/name:"``.
+        size: ``"small"``, ``"medium"``, ``"large"``, or a positive integer
+            pixel size.
+    """
 
     if not isinstance(material_name, str) or not material_name.strip():
         raise ValueError("'material_name' must be a non-empty string.")
@@ -3167,8 +3208,13 @@ def icon(
         raise ValueError(
             "'material_name' must be a Material Symbol name such as 'shopping_cart'."
         )
-    if size not in ("small", "medium", "large"):
-        raise ValueError("'size' must be 'small', 'medium' or 'large'.")
+    if isinstance(size, int) and not isinstance(size, bool):
+        if size <= 0:
+            raise ValueError("'size' must be a positive pixel integer.")
+    elif size not in ("small", "medium", "large"):
+        raise ValueError(
+            "'size' must be 'small', 'medium', 'large', or a positive integer."
+        )
     if not isinstance(status, str) and (
         not isinstance(status, int) or isinstance(status, bool) or status < 0
     ):

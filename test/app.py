@@ -34,7 +34,7 @@ if type == "Custom components":
 
         icon(
             material_name=":material/box:",
-            size="medium",
+            size=20,
             status=3,
             on_click=lambda: st.toast("Icon clicked"),
         )
@@ -118,7 +118,7 @@ if type == "Custom components":
             status="Offline",
             avatar_url="https://randomuser.me/api/portraits/men/32.jpg",
             text_align="right",
-            size="small",
+            size=70,
             image_shape="circle",
             status_color="active",
             popover=on_popover,
@@ -146,7 +146,7 @@ if type == "Custom components":
             status="Offline",
             avatar_url="https://randomuser.me/api/portraits/men/32.jpg",
             text_align="right",
-            size="large",
+            size=120,
             image_shape="circle",
             status_color="active",
             popover=on_popover,
