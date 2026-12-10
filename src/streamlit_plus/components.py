@@ -116,6 +116,14 @@ _MENU_TREE_CSS = """
 }
 .tg-children { margin-left: 1rem; }
 .tg-children.collapsed { display: none; }
+.tg-checkbox {
+    width: 1rem;
+    height: 1rem;
+    margin: 0;
+    flex: 0 0 1rem;
+    accent-color: var(--st-primary-color);
+    cursor: pointer;
+}
 """
 
 _MENU_TREE_JS = r"""
@@ -135,7 +143,93 @@ export default function(component) {
     const spacing = ["small", "medium", "large"].includes(model.spacing)
         ? model.spacing
         : "medium";
-    const selectedId = model.selectedNode || null;
+    const selectionOn = model.selection === true;
+    const selectedId = selectionOn ? null : (model.selectedNode || null);
+    const stateEl = parentElement.host || parentElement;
+    const initialSelectedNodes = Array.isArray(model.selectedNodes)
+        ? model.selectedNodes
+        : [];
+    let savedSelection = null;
+    if (selectionOn && stateEl.dataset) {
+        const savedSelectionMode = stateEl.dataset.tgSelectionMode;
+        stateEl.dataset.tgSelectionMode = "selection";
+        try {
+            if (savedSelectionMode === "selection") {
+                savedSelection = JSON.parse(stateEl.dataset.tgSelection || "null");
+            }
+        } catch (_) {
+            savedSelection = null;
+        }
+    }
+    const selectedIds = new Set(
+        Array.isArray(savedSelection) ? savedSelection : initialSelectedNodes
+    );
+    const checkboxesById = new Map();
+    const nodesById = new Map();
+    const parentIdsById = new Map();
+
+    function getDescendantIds(node) {
+        const ids = [];
+        (node.children || []).forEach((child) => {
+            ids.push(child.id);
+            ids.push(...getDescendantIds(child));
+        });
+        return ids;
+    }
+
+    function indexNodes(nodes, parentId) {
+        nodes.forEach((node) => {
+            nodesById.set(node.id, node);
+            if (parentId) parentIdsById.set(node.id, parentId);
+            indexNodes(node.children || [], node.id);
+        });
+    }
+    indexNodes(tree, null);
+
+    tree.forEach((node) => {
+        if (selectedIds.has(node.id)) {
+            getDescendantIds(node).forEach((descendantId) =>
+                selectedIds.add(descendantId)
+            );
+        }
+    });
+
+    function updateParentStates(childId) {
+        let parentId = parentIdsById.get(childId);
+        while (parentId) {
+            const parentNode = nodesById.get(parentId);
+            const childNodes = parentNode ? (parentNode.children || []) : [];
+            const childCheckboxes = childNodes
+                .map((child) => checkboxesById.get(child.id))
+                .filter(Boolean);
+            if (childCheckboxes.length) {
+                const checkedCount = childCheckboxes.filter(
+                    (checkbox) => checkbox.checked
+                ).length;
+                const indeterminateCount = childCheckboxes.filter(
+                    (checkbox) => checkbox.indeterminate
+                ).length;
+                const parentCheckbox = checkboxesById.get(parentId);
+                if (parentCheckbox) {
+                    if (checkedCount === childCheckboxes.length &&
+                        indeterminateCount === 0) {
+                        parentCheckbox.checked = true;
+                        parentCheckbox.indeterminate = false;
+                        selectedIds.add(parentId);
+                    } else if (checkedCount === 0 && indeterminateCount === 0) {
+                        parentCheckbox.checked = false;
+                        parentCheckbox.indeterminate = false;
+                        selectedIds.delete(parentId);
+                    } else {
+                        parentCheckbox.checked = false;
+                        parentCheckbox.indeterminate = true;
+                        selectedIds.delete(parentId);
+                    }
+                }
+            }
+            parentId = parentIdsById.get(parentId);
+        }
+    }
 
     // Build the set of ancestor ids on the path to the selected node so we
     // can expand only that hierarchy when ``expanded`` is false.
@@ -174,6 +268,45 @@ export default function(component) {
                 ? (branchOpen ? "expand_more" : "chevron_right")
                 : "";
             row.appendChild(caret);
+
+            if (selectionOn) {
+                const checkbox = document.createElement("input");
+                checkbox.type = "checkbox";
+                checkbox.className = "tg-checkbox";
+                checkbox.checked = selectedIds.has(node.id);
+                checkbox.setAttribute("aria-label", "Select " + node.label);
+                checkboxesById.set(node.id, checkbox);
+                checkbox.onclick = (e) => e.stopPropagation();
+                checkbox.onchange = () => {
+                    if (checkbox.checked) {
+                        selectedIds.add(node.id);
+                    } else {
+                        selectedIds.delete(node.id);
+                    }
+                    getDescendantIds(node).forEach((descendantId) => {
+                        if (checkbox.checked) {
+                            selectedIds.add(descendantId);
+                        } else {
+                            selectedIds.delete(descendantId);
+                        }
+                        const descendantCheckbox =
+                            checkboxesById.get(descendantId);
+                        if (descendantCheckbox) {
+                            descendantCheckbox.checked = checkbox.checked;
+                        }
+                    });
+                    updateParentStates(node.id);
+                    const selectionValue = JSON.stringify(Array.from(selectedIds));
+                    if (stateEl.dataset) {
+                        stateEl.dataset.tgSelection = selectionValue;
+                    }
+                    setTriggerValue(
+                        "selection",
+                        selectionValue
+                    );
+                };
+                row.appendChild(checkbox);
+            }
 
             if (node.icon) {
                 const icon = document.createElement("span");
@@ -214,6 +347,7 @@ export default function(component) {
                         "collapsed"
                     ) ? "chevron_right" : "expand_more";
                 }
+                if (selectionOn) return;
                 // Update selection highlight.
                 treeEl.querySelectorAll(".tg-node.selected").forEach((el) =>
                     el.classList.remove("selected")
@@ -224,6 +358,7 @@ export default function(component) {
         });
     }
     renderNodes(tree, treeEl);
+    nodesById.forEach((node, nodeId) => updateParentStates(nodeId));
 
     // Icons/carets use the Material Symbols font that Streamlit already
     // loads for the host app; no external stylesheet is fetched here.
@@ -246,14 +381,16 @@ _menu_tree_component = _components_v2.component(
 def tree(
     nodes: List[Dict[str, Any]],
     *,
-    on_select: Optional[Callable[[str], None]] = None,
+    on_select: Optional[Callable[[Union[str, List[str]]], None]] = None,
     key: Optional[str] = None,
     width: Width = "stretch",
     expanded: bool = False,
     background_on: bool = False,
     spacing: Optional[Literal["small", "medium", "large"]] = "medium",
     selected_node: Optional[str] = None,
-) -> Optional[str]:
+    selected_nodes: Optional[List[str]] = None,
+    selection: bool = False,
+) -> Union[Optional[str], List[str]]:
     """Render a clickable, collapsible tree menu.
 
     Args:
@@ -274,15 +411,27 @@ def tree(
         selected_node: Optional id of the node to highlight initially. When
             ``expanded`` is ``False``, only the hierarchy leading to this node
             is expanded.
+        selected_nodes: Initially selected node ids when ``selection`` is
+            ``True``.
+        selection: When ``True``, show checkboxes and allow multiple nodes to
+            be selected. Defaults to ``False``.
 
     Returns:
-        The id of the currently selected node, or ``None``.
+        With ``selection=False``, the selected node id or ``None``.
+        With ``selection=True``, a list of selected node ids.
     """
 
     if spacing is not None and spacing not in ("small", "medium", "large"):
         raise ValueError(
             f"Invalid spacing {spacing!r}. Expected 'small', 'medium', 'large' or None."
         )
+    if not isinstance(selection, bool):
+        raise TypeError("'selection' must be a bool.")
+    if selected_nodes is not None and (
+        not isinstance(selected_nodes, list)
+        or any(not isinstance(node_id, str) for node_id in selected_nodes)
+    ):
+        raise TypeError("'selected_nodes' must be a list of node id strings.")
     data = json.dumps(
         {
             "tree": nodes,
@@ -290,15 +439,31 @@ def tree(
             "backgroundOn": background_on,
             "spacing": spacing,
             "selectedNode": selected_node,
+            "selectedNodes": selected_nodes or [],
+            "selection": selection,
         }
     )
     with st.container(width=width):
-        result = _menu_tree_component(
-            data=data,
-            on_selected_change=lambda: None,
-            key=key,
-        )
-    selected = result.selected if result.selected is not None else selected_node
+        if selection:
+            result = _menu_tree_component(
+                data=data,
+                on_selection_change=lambda: None,
+                key=key,
+            )
+            selected = (
+                json.loads(result.selection)
+                if result.selection is not None
+                else list(selected_nodes or [])
+            )
+        else:
+            result = _menu_tree_component(
+                data=data,
+                on_selected_change=lambda: None,
+                key=key,
+            )
+            selected = (
+                result.selected if result.selected is not None else selected_node
+            )
     if on_select is not None and selected is not None:
         on_select(selected)
     return selected
@@ -2421,6 +2586,16 @@ _BREADCRUMBS_CSS = """
     opacity: 0.6;
     padding: 0.25rem 0;
 }
+.bc .bc-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin-right: 0.25rem;
+    line-height: 1;
+}
+.bc .bc-icon.material-symbols-rounded {
+    font-family: "Material Symbols Rounded";
+}
 """
 
 _BREADCRUMBS_JS = r"""
@@ -2468,7 +2643,22 @@ export default function(component) {
             el.setAttribute("aria-disabled", "true");
         }
         el.style.fontSize = labelSize;
-        el.textContent = item.label;
+        const itemIcon = item.icon;
+        if (typeof itemIcon === "string" && itemIcon !== "") {
+            const iconEl = document.createElement("span");
+            iconEl.className = "bc-icon";
+            iconEl.setAttribute("aria-hidden", "true");
+            const materialIcon = /^:material\/([a-z0-9_]+):$/.exec(itemIcon);
+            if (materialIcon) {
+                iconEl.className += " material-symbols-rounded";
+                iconEl.textContent = materialIcon[1];
+            } else {
+                iconEl.textContent = itemIcon;
+            }
+            iconEl.style.fontSize = labelSize;
+            el.appendChild(iconEl);
+        }
+        el.append(document.createTextNode(item.label));
         root.appendChild(el);
 
         if (i < items.length - 1) {
@@ -2510,9 +2700,9 @@ def breadcrumbs(
     """Render a horizontal breadcrumb navigation.
 
     Args:
-        items: Ordered items, each ``{"label": str, "page": str|None}``. An
-            item with a ``page`` URL navigates in the current tab; one without
-            renders as plain text.
+        items: Ordered items, each ``{"label": str, "page": str|None,
+            "icon": str|None}``. An item with a ``page`` URL navigates in the
+            current tab; one without renders as plain text. ``icon`` is optional.
         size: Text size, ``"small"`` (default) or ``"medium"``.
         separator: Character or string shown between items. Defaults to ``"›"``.
         all_links_disabled: Disables navigation for every item.

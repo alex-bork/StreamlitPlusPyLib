@@ -51,7 +51,11 @@ if type == "Custom components":
     st.subheader("Breadcrumbs", anchor=False)
     breadcrumbs(
         [
-            {"label": "Homepage", "page": "http://google.de"},
+            {
+                "label": "Homepage",
+                "page": "http://google.de",
+                # "icon": ":material/delete:",
+            },
             {"label": "Settings", "page": None},
             {"label": "Special Keys", "page": None},
         ],
@@ -169,12 +173,17 @@ if type == "Custom components":
         key="demo_menu_tree",
         width=200,
         selected_node="backend",
+        selected_nodes=["backend"],
+        # selection=True,
         spacing="small",
     )
 
     previous_menu_selection = st.session_state.get("demo_menu_selection")
     if selected and selected != previous_menu_selection:
-        st.toast(f"Selected node: {selected}")
+        if isinstance(selected, list):
+            st.toast(f"Selected nodes: {', '.join(selected)}")
+        else:
+            st.toast(f"Selected node: {selected}")
     st.session_state.demo_menu_selection = selected
 
     st.container(height=SPACE_HEIGHT, border=False)
